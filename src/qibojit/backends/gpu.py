@@ -432,6 +432,27 @@ class CupyBackend(Backend):  # pragma: no cover
 
         return super().eigvals(array, **kwargs)
 
+    def erf(self, array: ArrayLike, **kwargs) -> float | complex | ArrayLike:
+        """Calculate the element-wise error function of ``array``.
+
+        The error function is defined as
+
+        .. math::
+            \\operatorname{erf}(z) = \\frac{2}{\\sqrt{\\pi}} \\int_{0}^{z} e^{-t^{2}} \\, dt \\, .
+
+        Args:
+            array (ArrayLike): input array.
+            kwargs (optional): additional options for this function.
+                For more details, see the documentation of :func:`cupyx.scipy.special.erf`.
+
+        Returns:
+            float or complex or ArrayLike: Array with the element-wise error function
+            of the elements in ``array``.
+        """
+        from cupyx.scipy.special import erf
+
+        return erf(array, **kwargs)
+
     def expm(self, array: ArrayLike) -> ArrayLike:
         """Compute the matrix exponential of an ``array``.
 
