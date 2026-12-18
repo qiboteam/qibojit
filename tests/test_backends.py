@@ -5,6 +5,7 @@ from qibo.hamiltonians import TFIM
 from scipy import sparse
 from scipy.linalg import expm as scipy_expm
 from scipy.sparse.linalg import expm as expm_sparse
+from scipy.special import erf as scipy_erf
 
 from qibojit.backends import MetaBackend
 
@@ -126,6 +127,18 @@ def test_backend_eigh_sparse(backend, sparse_type, k):
     eigvals1 = backend.to_numpy(eigvals1)
     eigvals2 = backend.to_numpy(eigvals2)
     backend.assert_allclose(sorted(eigvals1), sorted(eigvals2))
+
+
+def test_backend_erf(backend):
+    """``backend.erf`` matches ``scipy.special.erf`` and is an odd function."""
+    points = np.array([-3.0, -0.5, 0.0, 0.25, 1.0, 4.0])
+    array = backend.cast(points, dtype=backend.float64)
+    target = backend.cast(scipy_erf(points), dtype=backend.float64)
+
+    result = backend.erf(array)
+
+    backend.assert_allclose(result, target, atol=1e-12)
+    backend.assert_allclose(backend.erf(-array), -result, atol=1e-12)
 
 
 @pytest.mark.parametrize("size", [2, 3])
