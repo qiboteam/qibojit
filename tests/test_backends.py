@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from qibo import set_device
+from qibo import gates, set_device
 from qibo.hamiltonians import TFIM
 from scipy import sparse
 from scipy.linalg import expm as scipy_expm
@@ -238,6 +238,42 @@ def test_backend_roots_edge_cases(backend):
     # no roots
     constant = backend.cast([5.0], dtype="float64")
     assert len(backend.roots(constant)) == 0
+
+
+@pytest.mark.parametrize(
+    "arrays",
+    [
+        [[1.0, 2.0], [3.0, 4.0]],
+        [np.eye(2), np.ones((2, 3))],
+        [[np.eye(2), np.zeros((2, 3))], [np.zeros((3, 2)), np.eye(3)]],
+        [3, np.array([1j, 2j]), 4.0],
+        [[np.ones(2)], [np.zeros(2)]],
+        [[[np.ones((2, 2))]], [[np.zeros((2, 2))]]],
+        [np.ones((2, 2, 2)), np.zeros((2, 2, 3))],
+    ],
+)
+def test_block(backend, arrays):
+    target = np.block(arrays)
+    value = backend.block(arrays)
+    assert tuple(value.shape) == target.shape
+    assert value.dtype == target.dtype
+    backend.assert_allclose(value, target)
+
+
+@pytest.mark.parametrize("arrays", [[], [[], []], [[np.eye(2)], np.eye(2)]])
+def test_block_errors(backend, arrays):
+    with pytest.raises(ValueError):
+        backend.block(arrays)
+
+
+@pytest.mark.parametrize("new_dtype", ["complex64", "float32", "float64"])
+def test_set_dtype_custom_matrices(backend, new_dtype):
+    backend.set_dtype(new_dtype)
+    assert backend.matrices.dtype == new_dtype
+    assert backend.custom_matrices.dtype == new_dtype
+    matrix = backend._as_custom_matrix(gates.CZ(0, 1))
+    assert matrix.dtype == backend.create_dtype(new_dtype)
+    backend.set_dtype("complex128")
 
 
 def test_create_dtype(backend):
