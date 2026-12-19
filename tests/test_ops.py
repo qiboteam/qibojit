@@ -9,27 +9,41 @@ from qibo.quantum_info import random_density_matrix, random_statevector
 from .utils import set_dtype
 
 
+@pytest.mark.parametrize("state_dtype", [None, "complex64", "float64", "int64"])
 @pytest.mark.parametrize("is_matrix", [False, True])
-def test_zero_state(backend, dtype, is_matrix):
+def test_zero_state(backend, dtype, is_matrix, state_dtype):
     set_dtype(dtype, backend)
+    target_dtype = dtype if state_dtype is None else state_dtype
     if is_matrix:
-        final_state = backend.zero_state(4, density_matrix=True)
-        target_state = np.array([1] + [0] * 255, dtype=dtype)
+        final_state = backend.zero_state(4, density_matrix=True, dtype=state_dtype)
+        target_state = np.array([1] + [0] * 255, dtype=target_dtype)
         target_state = np.reshape(target_state, (16, 16))
     else:
-        final_state = backend.zero_state(4)
-        target_state = np.array([1] + [0] * 15, dtype=dtype)
+        final_state = backend.zero_state(4, dtype=state_dtype)
+        target_state = np.array([1] + [0] * 15, dtype=target_dtype)
+    assert final_state.dtype == target_state.dtype
     backend.assert_allclose(final_state, target_state)
 
 
-def tets_maximally_mixed_state(backend, dtype):
+@pytest.mark.parametrize("nqubits", [0, -1, 2.0])
+def test_zero_state_errors(backend, nqubits):
+    if backend.platform == "numba":
+        pytest.skip("``NumbaBackend.zero_state`` does not validate ``nqubits``.")
+    with pytest.raises(ValueError):
+        backend.zero_state(nqubits)
+
+
+@pytest.mark.parametrize("state_dtype", [None, "complex64", "float64"])
+def test_maximally_mixed_state(backend, dtype, state_dtype):
     set_dtype(dtype, backend)
 
     nqubits = 4
     dims = 2**nqubits
+    target_dtype = dtype if state_dtype is None else state_dtype
 
-    final_state = backend.maximally_mixed_state(nqubits)
-    target_state = np.eye(dims, dtype=dtype) / dims
+    final_state = backend.maximally_mixed_state(nqubits, dtype=state_dtype)
+    target_state = np.eye(dims, dtype=target_dtype) / dims
+    assert final_state.dtype == target_state.dtype
     backend.assert_allclose(final_state, target_state)
 
 
