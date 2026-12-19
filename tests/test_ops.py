@@ -83,6 +83,48 @@ def test_collapse_state(backend, nqubits, targets, results, normalize, dtype):
     backend.assert_allclose(state, target_state, atol=atol)
 
 
+@pytest.mark.parametrize(
+    "nqubits,targets,results",
+    [
+        (1, [0], [1]),
+        (2, [0], [1]),
+        (2, [1], [0]),
+        (3, [1], [1]),
+        (4, [1, 3], [1, 0]),
+        (4, [3, 1], [0, 1]),
+        (5, [1, 2, 4], [0, 1, 1]),
+        (7, [0, 3, 6], [1, 1, 0]),
+    ],
+)
+@pytest.mark.parametrize("normalize", [True, False])
+def test_collapse_density_matrix(backend, nqubits, targets, results, normalize, dtype):
+    set_dtype(dtype, backend)
+    atol = 1e-6 if dtype == "complex64" else 1e-14
+    state = random_density_matrix(2**nqubits, seed=10, backend=backend)
+
+    slicer = 2 * nqubits * [slice(None)]
+    for target, result in zip(targets, results):
+        slicer[target] = result
+        slicer[target + nqubits] = result
+    slicer = tuple(slicer)
+    initial_state = np.reshape(backend.to_numpy(state), 2 * nqubits * (2,))
+    target_state = np.zeros_like(initial_state)
+    target_state[slicer] = initial_state[slicer]
+    target_state = np.reshape(target_state, 2 * (2**nqubits,))
+    if normalize:
+        target_state = target_state / np.trace(target_state)
+
+    # outcome bits follow the order of the sorted measured qubits
+    order = np.argsort(targets)
+    bits = np.array(results)[order]
+    shot = np.array([int("".join(str(bit) for bit in bits), 2)])
+    state = backend.collapse_state(
+        state, sorted(targets), shot, nqubits, normalize, density_matrix=True
+    )
+    assert state.dtype == target_state.dtype
+    backend.assert_allclose(state, target_state, atol=atol)
+
+
 @pytest.mark.parametrize("density_matrix", [False, True])
 def test_collapse_call(backend, density_matrix):
     pytest.skip("Collapsing measurements currently failing for `numba`.")
