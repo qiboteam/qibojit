@@ -130,3 +130,7 @@ dmypy.json
 
 # Nix shell with devenv
 .devenv
+
+
+# patches
+*.patch
