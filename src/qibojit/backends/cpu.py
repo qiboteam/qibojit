@@ -644,6 +644,49 @@ class NumbaBackend(Backend):
 
         return _matrix(2 ** len(gate.target_qubits)) if callable(_matrix) else _matrix
 
+    def _collapse_density_matrix(
+        self,
+        state: ArrayLike,
+        qubits: tuple[int, ...] | list[int],
+        shot: ArrayLike,
+        nqubits: int,
+        normalize: bool = True,
+    ) -> ArrayLike:
+        """Collapse a density matrix after measuring ``qubits`` with outcome ``shot``.
+
+        The density matrix is treated as a state vector of :math:`2 \\, n` qubits, where
+        the first :math:`n` qubits index its rows and the last :math:`n` index its columns.
+        The custom collapse kernel is then applied twice, once for the column qubits and
+        once for the row qubits, without normalization. The ``state`` is modified in-place.
+
+        Args:
+            state (ArrayLike): density matrix of shape :math:`(2^{n}, 2^{n})`.
+            qubits (tuple or list): measured qubits.
+            shot (ArrayLike): decimal representation of the measurement outcome.
+            nqubits (int): total number of qubits :math:`n`.
+            normalize (bool, optional): if ``True``, divides the collapsed density matrix
+                by its trace. Defaults to ``True``.
+
+        Returns:
+            ArrayLike: Collapsed density matrix.
+        """
+        state = self.cast(state, dtype=state.dtype)
+        shape = state.shape
+        qubits_dm = [qubit + nqubits for qubit in qubits]
+
+        state = self._collapse_statevector(
+            self.ravel(state), qubits_dm, shot, 2 * nqubits, normalize=False
+        )
+        state = self._collapse_statevector(
+            state, qubits, shot, 2 * nqubits, normalize=False
+        )
+        state = self.reshape(state, shape)
+
+        if normalize:
+            state = state / self.trace(state)
+
+        return state
+
     def _collapse_statevector(
         self,
         state: ArrayLike,
