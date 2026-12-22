@@ -205,6 +205,22 @@ class CupyBackend(Backend):  # pragma: no cover
             )
         self.device = device
 
+    def set_dtype(self, dtype: DTypeLike | str) -> None:
+        """Set data type of arrays created using the backend. Works in-place.
+
+        Besides the standard matrices, also rebuilds the custom matrices used by the
+        ``cupy`` kernels, so that both always share the backend's data type.
+
+        Args:
+            dtype (DTypeLike or str): the options are the following: ``complex128``,
+                ``complex64``, ``float64``, and ``float32``.
+        """
+        if dtype != self.dtype:
+            super().set_dtype(dtype)
+            if self.custom_matrices:
+                self.custom_matrices = CustomMatrices(self.dtype)
+                self.custom_matrices._cast = self.matrices._cast
+
     def set_seed(self, seed: int) -> None:
         """Set the seed of the random number generator. Works in-place.
 
@@ -285,6 +301,55 @@ class CupyBackend(Backend):  # pragma: no cover
             self.engine.add.at(a1_imag, indices, a2_imag)
         else:
             self.engine.add.at(array_1, indices, array_2)
+
+    def block(self, arrays: ArrayLike) -> ArrayLike:
+        """Assemble an array from nested lists of blocks.
+
+        Reproduces :func:`numpy.block` with recursive calls to
+        :meth:`qibo.backends.abstract.Backend.concatenate`, since ``cupy`` does not provide
+        a native ``block`` function. Blocks in the innermost lists are concatenated along
+        the last axis, blocks in the next level along the second-to-last axis, and so on.
+        Blocks with fewer dimensions than the result are promoted by prepending axes of
+        length :math:`1`.
+
+        Args:
+            arrays (ArrayLike or list): nested lists of arrays or scalars. All lists must
+                be non-empty and nested to the same depth.
+
+        Returns:
+            ArrayLike: Array assembled from the given blocks.
+        """
+        if not isinstance(arrays, list):
+            return self.engine.asarray(arrays)
+
+        if not arrays:
+            raise_error(ValueError, "Lists in ``arrays`` cannot be empty.")
+
+        depths = []
+        for elem in arrays:
+            depth = 0
+            while isinstance(elem, list):
+                if not elem:
+                    raise_error(ValueError, "Lists in ``arrays`` cannot be empty.")
+                elem = elem[0]
+                depth += 1
+            depths.append(depth)
+
+        if len(set(depths)) > 1:
+            raise_error(
+                ValueError,
+                f"List depths in ``arrays`` are mismatched: found depths {depths}.",
+            )
+
+        depth = depths[0] + 1
+        blocks = [self.block(elem) for elem in arrays]
+        ndim = max(depth, *(len(blk.shape) for blk in blocks))
+        blocks = [
+            self.reshape(blk, (1,) * (ndim - len(blk.shape)) + tuple(blk.shape))
+            for blk in blocks
+        ]
+
+        return self.concatenate(blocks, axis=-depth)
 
     def block_diag(self, *arrays: ArrayLike) -> ArrayLike:
         """Create a block diagonal array from provided ``arrays``.
@@ -745,10 +810,10 @@ class CupyBackend(Backend):  # pragma: no cover
 
         self._validate_nqubits(nqubits, density_matrix=True)
         n = 1 << nqubits
-        state = self.identity(n, dtype=self.dtype)
+        state = self.identity(n, dtype=dtype)
         self.engine.cuda.stream.get_current_stream().synchronize()
 
-        return state.reshape((n, n)) / 2**nqubits
+        return state / n
 
     def zero_state(
         self,
@@ -759,9 +824,18 @@ class CupyBackend(Backend):  # pragma: no cover
         if dtype is None:
             dtype = self.dtype
 
+        self._validate_nqubits(nqubits, density_matrix=density_matrix)
+
+        # the kernel must match the dtype of ``state``, not the backend's default dtype
+        kernel = self.gates.get(f"initial_state_kernel_{self.engine.dtype(dtype)}")
+        if kernel is None:
+            # no custom kernel for this dtype, e.g. integer dtypes
+            return super().zero_state(
+                nqubits, density_matrix=density_matrix, dtype=dtype
+            )
+
         n = 1 << nqubits
         shape = n * n if density_matrix else n
-        kernel = self.gates.get(f"initial_state_kernel_{self.dtype}")
         state = self.zeros(shape, dtype=dtype)
         kernel((1,), (1,), [state])
         self.engine.cuda.stream.get_current_stream().synchronize()
@@ -1302,6 +1376,7 @@ class CuQuantumBackend(CupyBackend):  # pragma: no cover
             super().set_dtype(dtype)
             if self.custom_matrices:
                 self.custom_matrices = CustomCuQuantumMatrices(self.dtype)
+                self.custom_matrices._cast = self.matrices._cast
 
     def get_cuda_type(self, dtype: str = "complex64") -> tuple[DTypeLike, DTypeLike]:
         if dtype not in ("complex128", "complex64"):
